@@ -1,0 +1,13 @@
+[Unit]
+Description=Mali-400 GPU driver (lima) for the AUP-ZU3
+Documentation=https://github.com/jiaaom/aup-zu3-gpu-driver
+After=systemd-modules-load.service local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/aup-zu3-gpu-ctl load
+ExecStop=/usr/local/sbin/aup-zu3-gpu-ctl unload
+
+[Install]
+WantedBy=multi-user.target

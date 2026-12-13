@@ -1,0 +1,7 @@
+# One line per supported PYNQ image kernel. Columns are tab-separated:
+#   kernel release (uname -r)   linux-xlnx commit   config directory under kernel/   image
+# Both images build the same linux-xlnx commit with the same configuration and
+# differ only in the build hash in the release string, which the module
+# loader checks (vermagic), so each needs its own build.
+6.6.10-xilinx-v2024.1-g0e84683a8258	3af4295e00efdced3e8c6973606a7de55f6bf7dc	6.6.10-xilinx-v2024.1	PYNQ 3.1 for AUP-ZU3 8GB (Release 3.1, built 2025-08-28)
+6.6.10-xilinx-v2024.1-gd764a4a53410	3af4295e00efdced3e8c6973606a7de55f6bf7dc	6.6.10-xilinx-v2024.1	AUP-ZU3-3.1.1-8GB-21Apr2026

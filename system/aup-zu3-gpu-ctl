@@ -1,0 +1,95 @@
+#!/bin/sh
+# aup-zu3-gpu-ctl - load, unload, or report the Mali-400 (lima) GPU driver.
+#
+#   aup-zu3-gpu-ctl load     apply the reset overlay, wait for zocl, load lima
+#   aup-zu3-gpu-ctl unload   unload lima and its helper modules
+#   aup-zu3-gpu-ctl status   show modules, overlay, and render nodes
+#
+# Why the wait: XRT (used by PYNQ) opens zocl at the fixed path
+# /dev/dri/renderD128. Render node numbers are handed out in registration
+# order, so lima must register after zocl or it would take renderD128.
+set -eu
+
+DTBO=/lib/firmware/aup-zu3-gpu/zynqmp-gpu-resets.dtbo
+OVERLAY=/sys/kernel/config/device-tree/overlays/aup-zu3-gpu-resets
+ZOCL_TIMEOUT=${AUP_ZU3_GPU_ZOCL_TIMEOUT:-60}
+
+log() { echo "aup-zu3-gpu: $*"; }
+die() { echo "aup-zu3-gpu: error: $*" >&2; exit 1; }
+
+# Prints the render nodes as "renderDxxx=driver".
+render_nodes() {
+  for n in /sys/class/drm/renderD*; do
+    [ -e "$n/device/driver" ] || continue
+    echo "$(basename "$n")=$(basename "$(readlink "$n/device/driver")")"
+  done
+}
+
+gpu_node() {
+  [ -r /proc/device-tree/__symbols__/gpu ] || return 1
+  echo "/proc/device-tree$(tr -d '\0' </proc/device-tree/__symbols__/gpu)"
+}
+
+apply_overlay() {
+  node=$(gpu_node) || die "the device tree has no 'gpu' label"
+  if [ -e "$node/resets" ]; then
+    return 0 # already applied, or the device tree already has resets
+  fi
+  if [ ! -d /sys/kernel/config/device-tree ]; then
+    mountpoint -q /sys/kernel/config || mount -t configfs none /sys/kernel/config
+  fi
+  [ -d /sys/kernel/config/device-tree/overlays ] || die "configfs device-tree overlays are unavailable"
+  mkdir -p "$OVERLAY"
+  cat "$DTBO" >"$OVERLAY/dtbo"
+  [ "$(cat "$OVERLAY/status")" = applied ] || die "reset overlay was not applied"
+  log "applied GPU reset overlay"
+}
+
+zocl_expected() {
+  for c in /proc/device-tree/axi/*/compatible; do
+    tr '\0' '\n' <"$c" 2>/dev/null | grep -q -x 'xlnx,zocl' && return 0
+  done
+  return 1
+}
+
+wait_for_zocl() {
+  zocl_expected || return 0
+  i=0
+  while ! render_nodes | grep -q '=zocl'; do
+    i=$((i + 1))
+    [ "$i" -le "$ZOCL_TIMEOUT" ] ||
+      die "zocl did not register within ${ZOCL_TIMEOUT}s; not loading lima so that zocl keeps renderD128"
+    sleep 1
+  done
+}
+
+case ${1:-} in
+load)
+  if render_nodes | grep -q '=lima$'; then
+    log "lima is already loaded"
+    exit 0
+  fi
+  apply_overlay
+  wait_for_zocl
+  modprobe lima
+  node=$(render_nodes | sed -n 's/=lima$//p')
+  [ -n "$node" ] || die "lima loaded but did not bind to the GPU; see dmesg"
+  log "Mali-400 ready at /dev/dri/$node"
+  ;;
+unload)
+  # modprobe -r also removes gpu_sched and drm_shmem_helper once unused.
+  modprobe -r lima
+  log "lima unloaded"
+  ;;
+status)
+  mods=$(grep -E '^(lima|gpu_sched|drm_shmem_helper) ' /proc/modules | cut -d' ' -f1 | tr '\n' ' ' || true)
+  echo "modules: ${mods:-(none)}"
+  node=$(gpu_node) || node=/nonexistent
+  echo "GPU reset lines: $([ -e "$node/resets" ] && echo present || echo 'missing (overlay not applied)')"
+  echo "render nodes: $(render_nodes | tr '\n' ' ')"
+  ;;
+*)
+  echo "usage: $0 load|unload|status" >&2
+  exit 2
+  ;;
+esac

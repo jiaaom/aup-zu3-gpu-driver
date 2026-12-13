@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Adds the missing GPU reset lines to the ZynqMP Mali-400 node.
+ *
+ * The stock zynqmp.dtsi describes the GPU's power domain and clocks but not
+ * its resets. The first lima probe after boot works because the FSBL has
+ * already released the GPU from reset. When lima is removed, however, the
+ * power domain is switched off, and after the next power-up the GPU ignores
+ * register writes ("mmu gpmmu dte write test fail", probe error -5) until it
+ * has seen a reset pulse. With these lines lima asserts the resets in its
+ * remove path and releases them in its probe path, so unloading and
+ * reloading the driver works.
+ *
+ * Reset numbers are ZYNQMP_RESET_GPU (14), ZYNQMP_RESET_GPU_PP0 (13), and
+ * ZYNQMP_RESET_GPU_PP1 (12) from include/dt-bindings/reset/xlnx-zynqmp-resets.h.
+ */
+/dts-v1/;
+/plugin/;
+
+&gpu {
+	resets = <&zynqmp_reset 14>, <&zynqmp_reset 13>, <&zynqmp_reset 12>;
+};
